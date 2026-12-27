@@ -1,4 +1,4 @@
-import { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response, NextFunction, RequestHandler } from 'express';
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
@@ -12,29 +12,24 @@ const router = Router();
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 }, // সর্বোচ্চ ১০ মেগাবাইট
+  limits: { fileSize: 10 * 1024 * 1024 },
 });
 
-// ফাইলের আসল বাইনারি সিগনেচার (Magic Bytes) যাচাই
 function detectSafeFileType(buffer: Buffer): { mime: string; ext: string } | null {
   if (buffer.length < 12) return null;
 
-  // JPEG: FF D8 FF
   if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return { mime: 'image/jpeg', ext: 'jpg' };
   }
-  // PNG: 89 50 4E 47
   if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
     return { mime: 'image/png', ext: 'png' };
   }
-  // WebP: RIFF....WEBP
   if (
     buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
     buffer.subarray(8, 12).toString('ascii') === 'WEBP'
   ) {
     return { mime: 'image/webp', ext: 'webp' };
   }
-  // PDF: %PDF
   if (buffer.subarray(0, 4).toString('ascii') === '%PDF') {
     return { mime: 'application/pdf', ext: 'pdf' };
   }
@@ -54,11 +49,13 @@ const r2Client =
       })
     : null;
 
+const handleSingleUpload = upload.single('file') as unknown as RequestHandler;
+
 router.post(
   '/',
   authenticate,
   requireActiveAccount,
-  upload.single('file'),
+  handleSingleUpload,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       if (!req.file) {
@@ -93,7 +90,6 @@ router.post(
         return;
       }
 
-      // লোকাল ডেভেলপমেন্টের জন্য সেফ ফোল্ডার ব্যাকআপ
       const uploadDir = path.join(process.cwd(), 'uploads');
       await fs.mkdir(uploadDir, { recursive: true });
       await fs.writeFile(path.join(uploadDir, safeFileName), req.file.buffer);
